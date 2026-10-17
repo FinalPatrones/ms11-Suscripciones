@@ -10,7 +10,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Almacenamiento | db01 PostgreSQL (`bd_suscripciones`) |
 | Externos | ext07 Stripe (modo de prueba) |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Sin código: solo documentación inicial |
+| Estado | Esqueleto del framework inicializado; sin lógica de negocio |
 
 ## Qué hace
 
@@ -66,6 +66,17 @@ Las funciones premium (watchlist, alertas, entre otras) son una fuente de ingres
 | Idempotencia en webhooks | Stripe reenvía eventos; cada uno se procesa una vez. |
 | Autenticidad por firma | Solo se aceptan webhooks firmados por Stripe. |
 | Fuente de verdad externa | Stripe manda sobre el estado del pago. |
+
+## Ejecución local
+
+Esqueleto generado con `rails new --api --database=postgresql` (Rails 8.1.4, Ruby 3.4).
+
+```bash
+bundle install
+bin/rails db:prepare   # requiere PostgreSQL configurado en config/database.yml
+bin/rails test         # pruebas
+bin/rails server       # levanta el servicio en http://localhost:3000
+```
 
 ## Referencias
 
