@@ -1,0 +1,574 @@
+openapi: 3.0.3
+
+info:
+  title: ms11 - Suscripciones
+  description: |
+    Microservicio de **Suscripciones** de la plataforma de day trading *Acciones UD*
+    (dominio **Cuenta**, catálogo de arquitectura ms11).
+
+    Gestiona el **plan premium** del usuario: catálogo de planes, cobro recurrente a
+    través de **Stripe** (modo de prueba, ext07), estado de la suscripción, cancelación,
+    portal de cliente e historial de pagos. La fuente de verdad del estado del pago es
+    Stripe; ms11 refleja ese estado y publica eventos (`SuscripcionActivada`,
+    `SuscripcionCancelada`, `PagoFallido`) para que el resto del sistema habilite o
+    deshabilite las funciones premium.
+
+    **Convenciones de rutas**
+    - Las rutas públicas se exponen como `/api/<ruta>` a través de inf01 (Nginx) y
+      requieren el JWT emitido por ms01.
+    - `/webhooks/*` es pública, sin JWT, y se valida con la firma del proveedor (Stripe).
+
+    > Estado: los contratos de ms11 están en borrador. Los esquemas de este documento
+    > son una especificación propuesta a partir de `contratos.md`, el README del servicio
+    > y el catálogo de arquitectura; se ajustarán durante el desarrollo.
+  version: 0.1.0-draft
+  contact:
+    name: Acciones UD - ms11 Suscripciones
+  license:
+    name: Uso académico (Universidad Distrital)
+
+servers:
+  - url: https://api.accionesud.local/api
+    description: Pasarela pública (inf01 / Nginx). Prefijo /api, requiere JWT.
+  - url: https://api.accionesud.local
+    description: Host base para webhooks (/webhooks/*, sin JWT).
+  - url: http://localhost:3000
+    description: Entorno local (bin/rails server)
+
+tags:
+  - name: Planes
+    description: Catálogo de planes de suscripción.
+  - name: Suscripción
+    description: Estado y gestión de la suscripción del usuario autenticado.
+  - name: Pagos
+    description: Historial de pagos del usuario.
+  - name: Webhooks
+    description: Recepción de eventos de Stripe (sin JWT, validado por firma).
+
+paths:
+  /suscripciones/planes:
+    get:
+      tags: [Planes]
+      operationId: listarPlanes
+      summary: Planes disponibles
+      description: >
+        Devuelve el catálogo de planes de suscripción disponibles
+        (mensual: USD 12, anual: USD 120).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Lista de planes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  planes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Plan"
+              examples:
+                default:
+                  value:
+                    planes:
+                      - id: plan_mensual
+                        nombre: Premium Mensual
+                        intervalo: mensual
+                        precio:
+                          monto: 12.00
+                          moneda: USD
+                        stripe_price_id: price_1Mensual
+                      - id: plan_anual
+                        nombre: Premium Anual
+                        intervalo: anual
+                        precio:
+                          monto: 120.00
+                          moneda: USD
+                        stripe_price_id: price_1Anual
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+
+  /suscripciones/checkout:
+    post:
+      tags: [Suscripción]
+      operationId: crearCheckout
+      summary: Crea la sesión de pago y devuelve la URL
+      description: >
+        Crea una sesión de Stripe Checkout para el plan indicado y devuelve la URL a
+        la que se debe redirigir al usuario para completar el pago. La activación de la
+        suscripción ocurre de forma asíncrona cuando Stripe notifica por webhook.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutRequest"
+            examples:
+              mensual:
+                value:
+                  plan_id: plan_mensual
+                  success_url: https://app.accionesud.local/suscripcion/exito
+                  cancel_url: https://app.accionesud.local/suscripcion/cancelado
+      responses:
+        "201":
+          description: Sesión de pago creada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutResponse"
+              examples:
+                default:
+                  value:
+                    checkout_session_id: cs_test_a1b2c3
+                    url: https://checkout.stripe.com/c/pay/cs_test_a1b2c3
+        "400":
+          $ref: "#/components/responses/SolicitudInvalida"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "409":
+          description: El usuario ya tiene una suscripción activa.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /suscripciones/me:
+    get:
+      tags: [Suscripción]
+      operationId: obtenerSuscripcion
+      summary: Estado actual de la suscripción
+      description: Devuelve el estado de la suscripción del usuario autenticado.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Estado de la suscripción.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Suscripcion"
+              examples:
+                activa:
+                  value:
+                    id: sus_123
+                    estado: activa
+                    plan_id: plan_mensual
+                    intervalo: mensual
+                    renovacion_automatica: true
+                    periodo_fin: "2026-11-30T23:59:59Z"
+                    cancelada_en: null
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "404":
+          description: El usuario no tiene suscripción.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /suscripciones/me/cancelar:
+    post:
+      tags: [Suscripción]
+      operationId: cancelarSuscripcion
+      summary: Cancela la renovación
+      description: >
+        Cancela la renovación automática de la suscripción. El usuario conserva las
+        funciones premium hasta el final del periodo ya pagado.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Renovación cancelada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Suscripcion"
+              examples:
+                cancelada:
+                  value:
+                    id: sus_123
+                    estado: activa
+                    plan_id: plan_mensual
+                    intervalo: mensual
+                    renovacion_automatica: false
+                    periodo_fin: "2026-11-30T23:59:59Z"
+                    cancelada_en: "2026-10-31T10:00:00Z"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "404":
+          description: El usuario no tiene suscripción activa.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: La suscripción ya estaba cancelada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /suscripciones/portal:
+    post:
+      tags: [Suscripción]
+      operationId: crearPortalCliente
+      summary: URL del portal de cliente de Stripe
+      description: >
+        Crea una sesión del portal de cliente de Stripe (Billing) y devuelve la URL para
+        que el usuario gestione su método de pago, facturas y suscripción.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                return_url:
+                  type: string
+                  format: uri
+                  description: URL a la que Stripe devuelve al usuario al salir del portal.
+            examples:
+              default:
+                value:
+                  return_url: https://app.accionesud.local/suscripcion
+      responses:
+        "201":
+          description: Sesión del portal creada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalResponse"
+              examples:
+                default:
+                  value:
+                    url: https://billing.stripe.com/p/session/test_a1b2c3
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "404":
+          description: El usuario no tiene cliente asociado en Stripe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /suscripciones/me/pagos:
+    get:
+      tags: [Pagos]
+      operationId: listarPagos
+      summary: Historial de pagos
+      description: Devuelve el historial de pagos de la suscripción del usuario autenticado.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Número máximo de pagos a devolver.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: Cursor de paginación (identificador del último pago de la página anterior).
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Historial de pagos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pagos:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Pago"
+                  siguiente_cursor:
+                    type: string
+                    nullable: true
+                    description: Cursor para la siguiente página; null si no hay más.
+              examples:
+                default:
+                  value:
+                    pagos:
+                      - id: pago_1
+                        monto: 12.00
+                        moneda: USD
+                        estado: pagado
+                        fecha: "2026-10-01T08:00:00Z"
+                        stripe_invoice_id: in_1A2B3C
+                      - id: pago_2
+                        monto: 12.00
+                        moneda: USD
+                        estado: fallido
+                        fecha: "2026-09-01T08:00:00Z"
+                        stripe_invoice_id: in_0Z9Y8X
+                    siguiente_cursor: null
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+
+  /webhooks/stripe:
+    post:
+      tags: [Webhooks]
+      operationId: recibirWebhookStripe
+      summary: Eventos de Stripe
+      description: >
+        Endpoint público (sin JWT) que recibe los eventos de Stripe. La autenticidad se
+        valida con la firma del encabezado `Stripe-Signature`. El procesamiento es
+        idempotente por identificador de evento de Stripe: cada evento se procesa una
+        sola vez. Según el evento, actualiza la suscripción o el pago y publica el evento
+        de dominio correspondiente (`SuscripcionActivada`, `SuscripcionCancelada` o
+        `PagoFallido`) mediante outbox.
+      security: []
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          description: Firma del evento generada por Stripe para verificar su autenticidad.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        description: Objeto Event de Stripe (cuerpo crudo usado para verificar la firma).
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StripeEvent"
+            examples:
+              checkout_completado:
+                summary: checkout.session.completed
+                value:
+                  id: evt_1A2B3C
+                  type: checkout.session.completed
+                  data:
+                    object:
+                      id: cs_test_a1b2c3
+      responses:
+        "200":
+          description: Evento recibido (o ya procesado previamente por idempotencia).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recibido:
+                    type: boolean
+                    example: true
+        "400":
+          description: Cuerpo del evento inválido o mal formado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Firma de Stripe inválida o ausente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT emitido por ms01 (Identidad y Perfil), validado por inf01.
+
+  responses:
+    NoAutorizado:
+      description: Falta el JWT o no es válido.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SolicitudInvalida:
+      description: La solicitud es inválida.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Precio:
+      type: object
+      properties:
+        monto:
+          type: number
+          format: double
+          example: 12.00
+        moneda:
+          type: string
+          example: USD
+      required: [monto, moneda]
+
+    Plan:
+      type: object
+      description: Plan de suscripción del catálogo.
+      properties:
+        id:
+          type: string
+          example: plan_mensual
+        nombre:
+          type: string
+          example: Premium Mensual
+        intervalo:
+          type: string
+          enum: [mensual, anual]
+          example: mensual
+        precio:
+          $ref: "#/components/schemas/Precio"
+        stripe_price_id:
+          type: string
+          description: Identificador del precio en Stripe.
+          example: price_1Mensual
+      required: [id, nombre, intervalo, precio]
+
+    CheckoutRequest:
+      type: object
+      properties:
+        plan_id:
+          type: string
+          description: Identificador del plan a contratar.
+          example: plan_mensual
+        success_url:
+          type: string
+          format: uri
+          description: URL a la que Stripe redirige tras un pago exitoso.
+        cancel_url:
+          type: string
+          format: uri
+          description: URL a la que Stripe redirige si el usuario cancela el pago.
+      required: [plan_id]
+
+    CheckoutResponse:
+      type: object
+      properties:
+        checkout_session_id:
+          type: string
+          example: cs_test_a1b2c3
+        url:
+          type: string
+          format: uri
+          description: URL de Stripe Checkout a la que redirigir al usuario.
+          example: https://checkout.stripe.com/c/pay/cs_test_a1b2c3
+      required: [url]
+
+    PortalResponse:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+          description: URL del portal de cliente de Stripe.
+          example: https://billing.stripe.com/p/session/test_a1b2c3
+      required: [url]
+
+    EstadoSuscripcion:
+      type: string
+      description: Estado de la suscripción reflejado desde Stripe.
+      enum: [activa, cancelada, vencida, pago_fallido]
+      example: activa
+
+    Suscripcion:
+      type: object
+      properties:
+        id:
+          type: string
+          example: sus_123
+        estado:
+          $ref: "#/components/schemas/EstadoSuscripcion"
+        plan_id:
+          type: string
+          example: plan_mensual
+        intervalo:
+          type: string
+          enum: [mensual, anual]
+          example: mensual
+        renovacion_automatica:
+          type: boolean
+          example: true
+        periodo_fin:
+          type: string
+          format: date-time
+          description: Fin del periodo vigente; hasta esta fecha hay funciones premium.
+          example: "2026-11-30T23:59:59Z"
+        cancelada_en:
+          type: string
+          format: date-time
+          nullable: true
+          description: Momento en que se canceló la renovación; null si no se ha cancelado.
+      required: [id, estado]
+
+    EstadoPago:
+      type: string
+      enum: [pagado, fallido, reembolsado, pendiente]
+      example: pagado
+
+    Pago:
+      type: object
+      properties:
+        id:
+          type: string
+          example: pago_1
+        monto:
+          type: number
+          format: double
+          example: 12.00
+        moneda:
+          type: string
+          example: USD
+        estado:
+          $ref: "#/components/schemas/EstadoPago"
+        fecha:
+          type: string
+          format: date-time
+          example: "2026-10-01T08:00:00Z"
+        stripe_invoice_id:
+          type: string
+          description: Identificador de la factura en Stripe.
+          example: in_1A2B3C
+      required: [id, monto, moneda, estado, fecha]
+
+    StripeEvent:
+      type: object
+      description: Representación mínima del objeto Event de Stripe.
+      properties:
+        id:
+          type: string
+          description: Identificador del evento (usado para idempotencia).
+          example: evt_1A2B3C
+        type:
+          type: string
+          description: Tipo de evento de Stripe.
+          example: checkout.session.completed
+        data:
+          type: object
+          description: Carga del evento; su forma depende del tipo.
+          properties:
+            object:
+              type: object
+              additionalProperties: true
+      required: [id, type]
+
+    Error:
+      type: object
+      properties:
+        codigo:
+          type: string
+          description: Código de error legible por máquina.
+          example: no_autorizado
+        mensaje:
+          type: string
+          description: Descripción del error.
+          example: Falta el token de autenticación o no es válido.
+      required: [codigo, mensaje]
