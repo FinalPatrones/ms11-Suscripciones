@@ -28,9 +28,9 @@ info:
     name: Uso académico (Universidad Distrital)
 
 servers:
-  - url: https://api.accionesud.local/api
+  - url: https://accionesud.online/api
     description: Pasarela pública (inf01 / Nginx). Prefijo /api, requiere JWT.
-  - url: https://api.accionesud.local
+  - url: https://accionesud.online
     description: Host base para webhooks (/webhooks/*, sin JWT).
   - url: http://localhost:3000
     description: Entorno local (bin/rails server)
@@ -110,8 +110,8 @@ paths:
               mensual:
                 value:
                   plan_id: plan_mensual
-                  success_url: https://app.accionesud.local/suscripcion/exito
-                  cancel_url: https://app.accionesud.local/suscripcion/cancelado
+                  success_url: https://accionesud.online/suscripcion/exito
+                  cancel_url: https://accionesud.online/suscripcion/cancelado
       responses:
         "201":
           description: Sesión de pago creada.
@@ -235,7 +235,7 @@ paths:
             examples:
               default:
                 value:
-                  return_url: https://app.accionesud.local/suscripcion
+                  return_url: https://accionesud.online/suscripcion
       responses:
         "201":
           description: Sesión del portal creada.
