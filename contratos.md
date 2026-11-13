@@ -1,6 +1,6 @@
 # Contratos — ms11 Suscripciones
 
-> **Estado: borrador.** Solo se enuncian los endpoints y eventos que debe tener el servicio. Los esquemas de petición y respuesta, los códigos de error y el versionado se definirán durante el desarrollo.
+> **Estado: implementado (13-nov, AUD-167).** Esquemas completos en [`docs/endpoints/openapi.yaml`](docs/endpoints/openapi.yaml), servidos en `GET /docs/openapi.json` y `GET /docs/` (por la IP: `/ms11/docs/`).
 
 **Convenciones de rutas**
 
@@ -23,9 +23,19 @@
 
 | Evento | Canal | Consumidores |
 |---|---|---|
-| `SuscripcionActivada` | `/critico` → `/soporte` | ms01, ms07, ms08, ms10 |
-| `SuscripcionCancelada` | `/critico` → `/soporte` | ms01, ms07, ms08, ms10 |
-| `PagoFallido` | `/critico` → `/soporte` | ms01, ms07, ms08, ms10 |
+| `SuscripcionActivada` (E20) | `/critico` → `/soporte` | ms01, ms07, ms08, ms09, ms10 |
+| `SuscripcionCancelada` (E21) | `/critico` → `/soporte` | ms01, ms07, ms08, ms09, ms10 |
+| `PagoFallido` (E22) | `/critico` → `/soporte` | ms08, ms09, ms10 |
+
+Sobre común y campos en `ProyectoFinal/docs/arquitectura/contratos-eventos.md` (§1.2 y E20–E22). Cuándo se publica cada uno:
+
+| Evento | Cuándo | Campos propios |
+|---|---|---|
+| `SuscripcionActivada` | Stripe pone la suscripción `active` (primer pago), renueva el periodo o se revierte una cancelación programada. | `usuarioId`, `suscripcionId`, `plan` (`MENSUAL`·`ANUAL`), `periodoFin` |
+| `SuscripcionCancelada` | Se programa la cancelación al final del periodo (`cancelarAlFinal: true`, sigue premium hasta `periodoFin`) o la suscripción termina (`cancelarAlFinal: false`, `periodoFin` = fin real). | los de arriba + `cancelarAlFinal`, `motivo` (`cancellation_details.reason` de Stripe) |
+| `PagoFallido` | Cada intento de cobro fallido (`invoice.payment_failed`). | `usuarioId`, `suscripcionId`, `pagoId`, `monto` (string), `moneda`, `intento`, `proximoIntento` |
+
+Un evento de Stripe repetido no vuelve a publicar nada (idempotencia por `evt_…`), y uno que llega después de otro más nuevo se descarta.
 
 ## Eventos consumidos
 
@@ -35,4 +45,6 @@ Ninguno de RabbitMQ. Recibe los eventos de Stripe por webhook.
 
 | ID | API | Uso |
 |---|---|---|
-| ext07 | Stripe (modo de prueba) | Checkout, Billing (suscripciones), portal de cliente y webhooks. |
+| ext07 | Stripe (modo de prueba, API `2026-10-28.endive` de la gema `stripe` 21) | Checkout, Billing (suscripciones), portal de cliente y webhooks. |
+
+Eventos de Stripe que procesa `/webhooks/stripe`: `checkout.session.completed`, `customer.subscription.created|updated|deleted|paused|resumed`, `invoice.paid`, `invoice.payment_failed`. Los demás se anotan y se ignoran.

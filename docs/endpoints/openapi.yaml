@@ -18,10 +18,15 @@ info:
       requieren el JWT emitido por ms01.
     - `/webhooks/*` es pública, sin JWT, y se valida con la firma del proveedor (Stripe).
 
-    > Estado: los contratos de ms11 están en borrador. Los esquemas de este documento
-    > son una especificación propuesta a partir de `contratos.md`, el README del servicio
-    > y el catálogo de arquitectura; se ajustarán durante el desarrollo.
-  version: 0.1.0-draft
+    **Identidad:** inf01 valida el JWT con ms01 (`auth_request`) y reenvía `X-Usuario-Id`;
+    el servicio responde 401 si falta o no es un UUID.
+
+    **Activación asíncrona:** el checkout solo devuelve la URL de Stripe. La suscripción
+    queda activa cuando llega el webhook firmado; ms11 publica entonces
+    `SuscripcionActivada` y ms01 incluye el claim `premium` en el siguiente token.
+
+    > Estado (13-nov, AUD-167): implementado. Precios: mensual USD 12, anual USD 120.
+  version: 1.0.0
   contact:
     name: Acciones UD - ms11 Suscripciones
   license:
@@ -135,6 +140,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+        "502":
+          $ref: "#/components/responses/PasarelaNoDisponible"
+        "503":
+          $ref: "#/components/responses/PasarelaSinConfigurar"
   /suscripciones/me:
     get:
       tags: [Suscripción]
@@ -211,6 +220,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+        "502":
+          $ref: "#/components/responses/PasarelaNoDisponible"
+        "503":
+          $ref: "#/components/responses/PasarelaSinConfigurar"
   /suscripciones/portal:
     post:
       tags: [Suscripción]
@@ -256,6 +269,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+        "502":
+          $ref: "#/components/responses/PasarelaNoDisponible"
+        "503":
+          $ref: "#/components/responses/PasarelaSinConfigurar"
   /suscripciones/me/pagos:
     get:
       tags: [Pagos]
@@ -313,6 +330,12 @@ paths:
                         fecha: "2026-09-01T08:00:00Z"
                         stripe_invoice_id: in_0Z9Y8X
                     siguiente_cursor: null
+        "400":
+          description: limit fuera de 1–100 o cursor que no corresponde a un pago del usuario.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
           $ref: "#/components/responses/NoAutorizado"
 
@@ -376,6 +399,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+        "503":
+          $ref: "#/components/responses/PasarelaSinConfigurar"
 components:
   securitySchemes:
     bearerAuth:
@@ -385,6 +410,18 @@ components:
       description: JWT emitido por ms01 (Identidad y Perfil), validado por inf01.
 
   responses:
+    PasarelaNoDisponible:
+      description: Stripe no respondió o rechazó la operación; se puede reintentar.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PasarelaSinConfigurar:
+      description: Faltan las credenciales de Stripe en el servicio (STRIPE_SECRET_KEY o STRIPE_WEBHOOK_SECRET).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     NoAutorizado:
       description: Falta el JWT o no es válido.
       content:
@@ -429,7 +466,7 @@ components:
           $ref: "#/components/schemas/Precio"
         stripe_price_id:
           type: string
-          description: Identificador del precio en Stripe.
+          description: No se envía; ms11 manda el precio en cada sesión de Checkout (price_data).
           example: price_1Mensual
       required: [id, nombre, intervalo, precio]
 
@@ -476,7 +513,7 @@ components:
     EstadoSuscripcion:
       type: string
       description: Estado de la suscripción reflejado desde Stripe.
-      enum: [activa, cancelada, vencida, pago_fallido]
+      enum: [pendiente, activa, cancelada, vencida, pago_fallido]
       example: activa
 
     Suscripcion:
@@ -511,7 +548,7 @@ components:
 
     EstadoPago:
       type: string
-      enum: [pagado, fallido, reembolsado, pendiente]
+      enum: [pagado, fallido]
       example: pagado
 
     Pago:

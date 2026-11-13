@@ -1,0 +1,362 @@
+{
+  "info": {
+    "name": "ms11 · Suscripciones",
+    "description": "Integración de ms11 contra el servicio levantado (sin pasar por inf01: las cabeceras X-Usuario-* las pondría Nginx). No crea cobros: el checkout real y el webhook firmado se prueban con Stripe CLI (ver README).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8111"
+    },
+    {
+      "key": "usuario_id",
+      "value": "6f1d2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b"
+    }
+  ],
+  "item": [
+    {
+      "name": "Salud",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/up",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "up"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "OpenAPI",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/docs/openapi.json",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "docs",
+            "openapi.json"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('documenta /webhooks/stripe', () => pm.expect(pm.response.json().paths).to.have.property('/webhooks/stripe'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Planes sin usuario: 401",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/suscripciones/planes",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "suscripciones",
+            "planes"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401', () => pm.response.to.have.status(401));",
+              "pm.test('codigo', () => pm.expect(pm.response.json().codigo).to.eql('no_autorizado'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Planes",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuario_id}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/suscripciones/planes",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "suscripciones",
+            "planes"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const p = pm.response.json().planes;",
+              "pm.test('mensual 12 y anual 120', () => pm.expect(p.map(x => [x.id, x.precio.monto])).to.eql([['plan_mensual', 12], ['plan_anual', 120]]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sin suscripción: 404",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuario_id}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/suscripciones/me",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "suscripciones",
+            "me"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Checkout con plan inválido: 400",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuario_id}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/suscripciones/checkout",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "suscripciones",
+            "checkout"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": \"plan_oro\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('codigo', () => pm.expect(pm.response.json().codigo).to.eql('plan_invalido'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Checkout con URL ajena: 400",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuario_id}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/suscripciones/checkout",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "suscripciones",
+            "checkout"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": \"plan_mensual\", \"success_url\": \"https://evil.example/\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pagos con límite inválido: 400",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuario_id}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/suscripciones/me/pagos?limit=0",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "suscripciones",
+            "me",
+            "pagos"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "0"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Webhook sin firma: 401",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Stripe-Signature",
+            "value": "t=1,v1=00"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/webhooks/stripe",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "webhooks",
+            "stripe"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"id\": \"evt_falso\", \"type\": \"customer.subscription.created\", \"data\": {\"object\": {}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401', () => pm.response.to.have.status(401));",
+              "pm.test('codigo', () => pm.expect(pm.response.json().codigo).to.eql('firma_invalida'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

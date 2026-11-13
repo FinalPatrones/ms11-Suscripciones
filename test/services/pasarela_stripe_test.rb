@@ -1,0 +1,82 @@
+require "test_helper"
+
+class PasarelaStripeTest < ActiveSupport::TestCase
+  SECRETO = "whsec_prueba".freeze
+
+  setup { @pasarela = Pasarelas::Stripe.new(clave: "sk_test_x", secreto_webhook: SECRETO) }
+
+  def firmar(cuerpo, secreto: SECRETO, en: Time.now)
+    firma = Stripe::Webhook::Signature.compute_signature(en, cuerpo, secreto)
+    Stripe::Webhook::Signature.generate_header(en, firma)
+  end
+
+  test "verifica la firma real de Stripe y devuelve el evento" do
+    cuerpo = evento_json("customer.subscription.created", sub_stripe, id: "evt_9")
+    evento = @pasarela.verificar_evento(cuerpo, firmar(cuerpo))
+    assert_equal [ "evt_9", "customer.subscription.created", INICIO, "sub_1" ],
+                 [ evento[:id], evento[:tipo], evento[:creado_en], evento[:objeto]["id"] ]
+  end
+
+  test "rechaza firma ausente, de otro secreto, vieja o de otro cuerpo" do
+    cuerpo = evento_json("invoice.paid", factura_stripe)
+    [ nil, "t=1,v1=abc", firmar(cuerpo, secreto: "whsec_otro"), firmar(cuerpo, en: 1.hour.ago),
+      firmar("#{cuerpo} ") ].each do |firma|
+      assert_raises(PasarelaPago::FirmaInvalida) { @pasarela.verificar_evento(cuerpo, firma) }
+    end
+  end
+
+  test "un cuerpo firmado pero inválido es EventoInvalido" do
+    [ "no json", "[]", { id: "evt_1" }.to_json ].each do |cuerpo|
+      assert_raises(PasarelaPago::EventoInvalido) { @pasarela.verificar_evento(cuerpo, firmar(cuerpo)) }
+    end
+  end
+
+  test "sin secretos configurados no procesa ni cobra" do
+    sin = Pasarelas::Stripe.new(clave: nil, secreto_webhook: nil)
+    assert_raises(PasarelaPago::SinConfigurar) { sin.verificar_evento("{}", "t=1") }
+    assert_raises(PasarelaPago::SinConfigurar) { sin.crear_portal(cliente_id: "cus_1", retorno_url: "x") }
+  end
+
+  test "checkout de suscripción con precio del plan, metadata y cliente existente" do
+    recibido = nil
+    respuesta = Struct.new(:id, :url).new("cs_1", "https://checkout.stripe.com/c/pay/cs_1")
+    reemplazar(Stripe::Checkout::Session, :create, ->(params, opciones) { recibido = [ params, opciones ]; respuesta }) do
+      sesion = @pasarela.crear_checkout(usuario_id: USUARIO, plan: Planes.por_id("plan_anual"), cliente_id: "cus_1",
+                                        exito_url: "https://a/ok", cancelar_url: "https://a/no")
+      assert_equal({ id: "cs_1", url: "https://checkout.stripe.com/c/pay/cs_1" }, sesion)
+    end
+    params, opciones = recibido
+    assert_equal [ "subscription", USUARIO, "cus_1", { api_key: "sk_test_x" } ],
+                 [ params[:mode], params[:client_reference_id], params[:customer], opciones ]
+    precio = params[:line_items].first[:price_data]
+    assert_equal [ "usd", 12_000, { interval: "year" } ], [ precio[:currency], precio[:unit_amount], precio[:recurring] ]
+    assert_equal({ usuario_id: USUARIO, plan: "ANUAL" }, params[:subscription_data][:metadata])
+  end
+
+  test "cancelar al final y portal" do
+    sub = Stripe::Subscription.construct_from(sub_stripe(cancelar: true))
+    reemplazar(Stripe::Subscription, :update, ->(id, params, _o) { assert_equal [ "sub_1", { cancel_at_period_end: true } ], [ id, params ]; sub }) do
+      assert @pasarela.cancelar_al_final("sub_1")[:cancelar_al_final]
+    end
+    portal = Struct.new(:url).new("https://billing.stripe.com/p/session/1")
+    reemplazar(Stripe::BillingPortal::Session, :create, portal) do
+      assert_equal portal.url, @pasarela.crear_portal(cliente_id: "cus_1", retorno_url: "https://a")
+    end
+  end
+
+  test "un error de Stripe es NoDisponible" do
+    reemplazar(Stripe::BillingPortal::Session, :create, ->(*) { raise Stripe::APIConnectionError, "sin red" }) do
+      assert_raises(PasarelaPago::NoDisponible) { @pasarela.crear_portal(cliente_id: "cus_1", retorno_url: "https://a") }
+    end
+  end
+
+  test "normaliza también los campos de las API anteriores" do
+    viejo = { "id" => "sub_1", "customer" => { "id" => "cus_2" }, "status" => "active", "current_period_end" => INICIO.to_i,
+              "metadata" => {} }
+    ext = Pasarelas::Normalizar.suscripcion(viejo)
+    assert_equal [ "cus_2", INICIO, nil, false ], ext.values_at(:cliente_id, :periodo_fin, :plan, :cancelar_al_final)
+    fac = Pasarelas::Normalizar.factura({ "id" => "in_1", "subscription" => "sub_1", "status" => "open",
+                                          "amount_due" => 999, "currency" => "usd", "attempt_count" => 0 })
+    assert_equal [ "sub_1", BigDecimal("9.99"), 1 ], fac.values_at(:suscripcion_externa_id, :monto, :intento)
+  end
+end
