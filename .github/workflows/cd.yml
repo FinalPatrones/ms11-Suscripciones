@@ -30,7 +30,14 @@ jobs:
         run: docker build -t "acciones-ud/$SERVICIO:latest" .
 
       - name: Levantar servicio
-        run: docker compose -f "$COMPOSE" up -d --no-deps "$SERVICIO"
+        # Recrea el web (ms11) y el publicador del outbox (ms11-publicador, inf04 #14), que
+        # usan la misma imagen. Si el compose aún no tiene el publicador, levanta solo el web.
+        run: |
+          if docker compose -f "$COMPOSE" config --services | grep -qx "$SERVICIO-publicador"; then
+            docker compose -f "$COMPOSE" up -d --no-deps "$SERVICIO" "$SERVICIO-publicador"
+          else
+            docker compose -f "$COMPOSE" up -d --no-deps "$SERVICIO"
+          fi
 
       - name: Verificar salud
         run: |
