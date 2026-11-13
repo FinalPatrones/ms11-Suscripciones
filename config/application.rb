@@ -28,5 +28,10 @@ module Ms11Suscripciones
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+
+    # Origen de la aplicación: success_url, cancel_url y return_url de Stripe deben
+    # apuntar aquí (evita redirecciones abiertas).
+    config.x.app_url = ENV.fetch("APP_URL") { "https://#{ENV.fetch('DOMINIO_PUBLICO', 'accionesud.online')}" }
+    config.time_zone = "UTC"
   end
 end

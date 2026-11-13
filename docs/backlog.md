@@ -1,0 +1,12 @@
+# Backlog — ms11 Suscripciones
+
+## Hecho
+
+- [x] 13-nov · **AUD-167 (S6-01):** planes (USD 12/mes, 120/año), Stripe Checkout, estado, cancelación al final del periodo, portal de cliente, historial de pagos y `/webhooks/stripe` con firma verificada e idempotencia por `evt_…`. Outbox con E20 `SuscripcionActivada`, E21 `SuscripcionCancelada` y E22 `PagoFallido`, publicado en `/critico` por `rake outbox:publicar`. Base de producción por `DATABASE_URL`; sin solid_cache/queue/cable. OpenAPI en `/docs/`, `Makefile`, colección Postman y SimpleCov ≥ 80 %. Apunte `2026-11-13-stripe-checkout-y-webhook.md`.
+- [x] 12-nov · Gemas con avisos de seguridad actualizadas (PR #9).
+
+## Pendiente
+
+- [ ] AUD-203 (frontend de Carlos): pantalla de planes, checkout y estado. `success_url` por defecto: `/app/perfil?suscripcion=exito`.
+- [ ] Reembolsos y disputas (`charge.refunded`, `charge.dispute.*`): hoy no cambian el acceso.
+- [ ] Al pasar a modo real de Stripe: cuenta verificada, llaves `live` y nuevo endpoint del webhook.

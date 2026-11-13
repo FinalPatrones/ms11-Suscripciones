@@ -9,8 +9,8 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Ruby · Ruby on Rails (modo API) |
 | Almacenamiento | db01 PostgreSQL (`bd_suscripciones`) |
 | Externos | ext07 Stripe (modo de prueba) |
-| Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Esqueleto del framework inicializado; sin lógica de negocio |
+| Contratos | [contratos.md](contratos.md) · OpenAPI en `/docs/` |
+| Estado | Suscripción premium con Stripe Checkout, webhook firmado y outbox (AUD-167, 13-nov) |
 
 ## Qué hace
 
@@ -33,8 +33,8 @@ Las funciones premium (watchlist, alertas, entre otras) son una fuente de ingres
 **Stack previsto**
 
 - **Ruby on Rails** en modo `--api` sobre PostgreSQL.
-- Gema oficial `stripe`; la gema `pay` de Rails resuelve suscripciones y webhooks con poco código propio.
-- Cliente de RabbitMQ (por ejemplo `bunny`) para publicar en inf02, vhost `/critico`.
+- Gema oficial `stripe` (21, API `2026-10-28.endive`). No se usó `pay`: son pocos eventos y el puerto `PasarelaPago` deja a Stripe en un solo adaptador.
+- `bunny` publica el outbox en inf02, vhost `/critico`, con publisher confirms.
 
 **Flujo de compra**
 
@@ -66,6 +66,37 @@ Las funciones premium (watchlist, alertas, entre otras) son una fuente de ingres
 | Idempotencia en webhooks | Stripe reenvía eventos; cada uno se procesa una vez. |
 | Autenticidad por firma | Solo se aceptan webhooks firmados por Stripe. |
 | Fuente de verdad externa | Stripe manda sobre el estado del pago. |
+
+## Componentes
+
+| Archivo | Qué hace |
+|---|---|
+| `app/controllers/suscripciones_controller.rb` | `/suscripciones/*` con `X-Usuario-Id` de inf01. |
+| `app/controllers/webhooks_controller.rb` | `/webhooks/stripe`: verifica la firma y delega en `ProcesadorWebhook`. |
+| `app/services/pasarela_pago.rb` · `pasarelas/stripe.rb` · `pasarelas/normalizar.rb` | Puerto y adaptador de Stripe; traducción de los objetos de la API. |
+| `app/services/procesador_webhook.rb` | Idempotencia por `evt_…` (`eventos_stripe`) en la misma transacción que los efectos. |
+| `app/services/sincronizador.rb` | Aplica el estado de Stripe y deja E20–E22 en el outbox solo cuando cambia el acceso premium. |
+| `app/services/publicador_outbox.rb` · `rake outbox:publicar` | Proceso `ms11-publicador` (inf04): outbox → `/critico`. |
+
+## Variables de entorno
+
+| Variable | Origen | Uso |
+|---|---|---|
+| `DATABASE_URL` | inf05 → `ms11.datos.env` | `bd_suscripciones` en db01. |
+| `RABBITMQ_URL_CRITICO` | inf05 → `ms11.datos.env` | Publicador del outbox. |
+| `SECRET_KEY_BASE` | Infisical `/compartidos` (`SECRET_APP`, alias de inf05) | Rails. |
+| `STRIPE_SECRET_KEY`, `STRIPE_PUBLIC_KEY` | Infisical `/ms11` | API de Stripe (modo de prueba). Sin la llave secreta, checkout, cancelación y portal responden 503. |
+| `STRIPE_WEBHOOK_SECRET` | Infisical `/ms11` | Firma del webhook (`whsec_…` del endpoint `https://accionesud.online/webhooks/stripe`). Sin él, el webhook responde 503. |
+| `APP_URL` | opcional | Origen permitido para `success_url`, `cancel_url` y `return_url` (por defecto `https://accionesud.online`). |
+
+## Calidad y pruebas
+
+```bash
+make calidad       # RuboCop + Brakeman + bundler-audit + pruebas (cobertura >= 80 %, SimpleCov)
+make integracion   # colección Postman contra MS11_URL (por defecto http://localhost:8111)
+```
+
+**Prueba con Stripe (modo de prueba):** `POST /api/suscripciones/checkout` con `{"plan_id":"plan_mensual"}`, abrir la `url` y pagar con la tarjeta `4242 4242 4242 4242` (fecha futura, cualquier CVC). Stripe llama al webhook; `GET /api/suscripciones/me` queda `activa` y el siguiente token de ms01 trae `premium: true`. Con Stripe CLI se pueden reenviar eventos: `stripe events resend evt_…`.
 
 ## Ejecución local
 

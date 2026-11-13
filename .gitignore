@@ -10,3 +10,7 @@
 !/storage/.keep
 /config/master.key
 /vendor/bundle
+
+# Cobertura (SimpleCov) y borradores de PR (repositorios/CLAUDE.md §3)
+/coverage/
+docs/pr/

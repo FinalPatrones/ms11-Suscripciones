@@ -72,33 +72,9 @@ test:
 # the values provided in this file. Alternatively, you can specify a connection
 # URL environment variable explicitly:
 #
-#   production:
-#     url: <%= ENV["MY_APP_DATABASE_URL"] %>
-#
-# Connection URLs for non-primary databases can also be configured using
-# environment variables. The variable name is formed by concatenating the
-# connection name with `_DATABASE_URL`. For example:
-#
-#   CACHE_DATABASE_URL="postgres://cacheuser:cachepass@localhost/cachedatabase"
-#
-# Read https://guides.rubyonrails.org/configuring.html#configuring-a-database
-# for a full overview on how database connection configuration can be specified.
-#
+#   # Producción: una sola base, bd_suscripciones en db01. inf05 escribe DATABASE_URL en
+# /srv/acciones-ud/config/ms11.datos.env. Sin bases aparte para caché, colas ni cable:
+# ms11 no usa solid_cache, solid_queue ni solid_cable.
 production:
-  primary: &primary_production
-    <<: *default
-    database: ms11_suscripciones_production
-    username: ms11_suscripciones
-    password: <%= ENV["MS11_SUSCRIPCIONES_DATABASE_PASSWORD"] %>
-  cache:
-    <<: *primary_production
-    database: ms11_suscripciones_production_cache
-    migrations_paths: db/cache_migrate
-  queue:
-    <<: *primary_production
-    database: ms11_suscripciones_production_queue
-    migrations_paths: db/queue_migrate
-  cable:
-    <<: *primary_production
-    database: ms11_suscripciones_production_cable
-    migrations_paths: db/cable_migrate
+  <<: *default
+  url: <%= ENV["DATABASE_URL"] %>
