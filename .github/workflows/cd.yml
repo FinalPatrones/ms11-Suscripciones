@@ -24,7 +24,7 @@ jobs:
     name: Desplegar en la VPS
     runs-on: [self-hosted, acciones-ud]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Construir imagen
         run: docker build -t "acciones-ud/$SERVICIO:latest" .
