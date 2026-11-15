@@ -7,6 +7,7 @@
 #   crear_portal(cliente_id:, retorno_url:)                                     -> url
 #   cancelar_al_final(suscripcion_externa_id)                                   -> SuscripcionExterna (Hash)
 #   verificar_evento(cuerpo, firma)                                             -> { id:, tipo:, creado_en:, objeto: }
+#   estado                                                                      -> { proveedor:, modo:, estado:, latencia_ms:, detalle:, webhook_configurado: }
 module PasarelaPago
   class Error < StandardError; end
   class FirmaInvalida < Error; end

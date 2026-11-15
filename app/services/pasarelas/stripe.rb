@@ -51,6 +51,24 @@ module Pasarelas
       raise PasarelaPago::EventoInvalido, e.message
     end
 
+    # Estado para la administración: consulta el saldo (lectura, no cobra nada) y mide la
+    # latencia. Nunca devuelve la llave; solo si es de prueba o real por su prefijo.
+    def estado
+      modo = @clave.to_s.start_with?("sk_live_", "rk_live_") ? "live" : "test"
+      base = { proveedor: "Stripe", modo: modo, webhook_configurado: @secreto_webhook.present? }
+      return base.merge(estado: "NO_CONFIGURADO", latencia_ms: nil, detalle: "Falta STRIPE_SECRET_KEY") if @clave.blank?
+
+      inicio = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      saldo = ::Stripe::Balance.retrieve(opciones)
+      latencia = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - inicio) * 1000).round
+      base.merge(estado: "OPERATIVO", latencia_ms: latencia,
+                 detalle: saldo.respond_to?(:livemode) && saldo.livemode ? "Cuenta en modo real" : "Cuenta en modo de prueba")
+    rescue ::Stripe::AuthenticationError
+      base.merge(estado: "CAIDO", latencia_ms: nil, detalle: "Stripe rechazó la llave")
+    rescue ::Stripe::StripeError => e
+      base.merge(estado: "CAIDO", latencia_ms: nil, detalle: "Stripe: #{e.class.name.demodulize}")
+    end
+
     private
 
     def opciones

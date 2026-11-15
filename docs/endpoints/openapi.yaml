@@ -47,6 +47,8 @@ tags:
     description: Estado y gestión de la suscripción del usuario autenticado.
   - name: Pagos
     description: Historial de pagos del usuario.
+  - name: Administración
+    description: Solo el rol ADMINISTRADOR.
   - name: Webhooks
     description: Recepción de eventos de Stripe (sin JWT, validado por firma).
 
@@ -273,6 +275,32 @@ paths:
           $ref: "#/components/responses/PasarelaNoDisponible"
         "503":
           $ref: "#/components/responses/PasarelaSinConfigurar"
+  /suscripciones/admin/estado:
+    get:
+      tags: [Administración]
+      operationId: estadoAdministracion
+      summary: Estado de Stripe y de las suscripciones
+      description: >-
+        Consulta el saldo de Stripe (lectura, no cobra) para saber si la llave funciona y mide la
+        latencia; cuenta las suscripciones por estado. Nunca devuelve la llave. Solo ADMINISTRADOR
+        (X-Usuario-Roles que pone inf01).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Estado.
+          content:
+            application/json:
+              example:
+                pasarela: { proveedor: Stripe, modo: test, estado: OPERATIVO, latencia_ms: 180, detalle: Cuenta en modo de prueba, webhook_configurado: true }
+                suscripciones: { activa: 1, cancelada: 2 }
+                vigentes: 1
+                ultimo_evento_stripe: "2026-11-14T15:00:00Z"
+                consultado_en: "2026-11-14T16:00:00Z"
+        "401":
+          description: Sin usuario autenticado.
+        "403":
+          description: No es administrador.
   /suscripciones/me/pagos:
     get:
       tags: [Pagos]

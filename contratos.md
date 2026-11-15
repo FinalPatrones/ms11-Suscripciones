@@ -16,6 +16,7 @@
 | GET | `/suscripciones/me` | JWT | Estado actual de la suscripción. |
 | POST | `/suscripciones/me/cancelar` | JWT | Cancela la renovación. |
 | POST | `/suscripciones/portal` | JWT | URL del portal de cliente de Stripe. |
+| GET | `/suscripciones/admin/estado` | JWT · administrador | **14-nov:** estado de Stripe (`OPERATIVO`, `CAIDO`, `NO_CONFIGURADO`; modo, latencia, webhook configurado) y suscripciones por estado; 403 si no es ADMINISTRADOR. |
 | GET | `/suscripciones/me/pagos` | JWT | Historial de pagos. |
 | POST | `/webhooks/stripe` | Webhook (firma Stripe) | Eventos de Stripe. |
 

@@ -79,4 +79,23 @@ class PasarelaStripeTest < ActiveSupport::TestCase
                                           "amount_due" => 999, "currency" => "usd", "attempt_count" => 0 })
     assert_equal [ "sub_1", BigDecimal("9.99"), 1 ], fac.values_at(:suscripcion_externa_id, :monto, :intento)
   end
+  test "estado: operativo con latencia, sin llave o con la llave rechazada" do
+    saldo = Struct.new(:livemode).new(false)
+    reemplazar(Stripe::Balance, :retrieve, ->(opciones) { assert_equal({ api_key: "sk_test_x" }, opciones); saldo }) do
+      e = @pasarela.estado
+      assert_equal [ "Stripe", "test", "OPERATIVO", true ], [ e[:proveedor], e[:modo], e[:estado], e[:webhook_configurado] ]
+      assert_kind_of Integer, e[:latencia_ms]
+      refute_includes e.to_s, "sk_test_x"
+    end
+    assert_equal "NO_CONFIGURADO", Pasarelas::Stripe.new(clave: nil, secreto_webhook: nil).estado[:estado]
+    reemplazar(Stripe::Balance, :retrieve, ->(*) { raise Stripe::AuthenticationError, "mala" }) do
+      assert_equal [ "CAIDO", "Stripe rechazó la llave" ], @pasarela.estado.values_at(:estado, :detalle)
+    end
+    reemplazar(Stripe::Balance, :retrieve, ->(*) { raise Stripe::APIConnectionError, "sin red" }) do
+      assert_equal "CAIDO", @pasarela.estado[:estado]
+    end
+    assert_equal "live", Pasarelas::Stripe.new(clave: "rk_live_y", secreto_webhook: nil).then { |p|
+      reemplazar(Stripe::Balance, :retrieve, saldo) { p.estado[:modo] }
+    }
+  end
 end

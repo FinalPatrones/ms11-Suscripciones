@@ -357,6 +357,87 @@
           }
         }
       ]
+    },
+    {
+      "name": "Estado para un inversionista: 403",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuario_id}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/suscripciones/admin/estado",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "suscripciones",
+            "admin",
+            "estado"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('403', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Estado de Stripe para el administrador",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuario_id}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "ADMINISTRADOR"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/suscripciones/admin/estado",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "suscripciones",
+            "admin",
+            "estado"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 con la pasarela y las suscripciones, sin la llave', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const r = pm.response.json();",
+              "  pm.expect(r.pasarela.proveedor).to.eql('Stripe');",
+              "  pm.expect(['OPERATIVO', 'CAIDO', 'NO_CONFIGURADO']).to.include(r.pasarela.estado);",
+              "  pm.expect(r).to.include.keys('suscripciones', 'vigentes', 'consultado_en');",
+              "  pm.expect(pm.response.text()).to.not.match(/sk_(test|live)_/);",
+              "});"
+            ]
+          }
+        }
+      ]
     }
   ]
 }
