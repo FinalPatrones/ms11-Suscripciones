@@ -79,9 +79,18 @@ class PasarelaStripeTest < ActiveSupport::TestCase
                                           "amount_due" => 999, "currency" => "usd", "attempt_count" => 0 })
     assert_equal [ "sub_1", BigDecimal("9.99"), 1 ], fac.values_at(:suscripcion_externa_id, :monto, :intento)
   end
+  test "estado: la gema mantiene la firma retrieve(params, opts) que imita el reemplazo" do
+    assert_equal [ [ :opt, :params ], [ :opt, :opts ] ], Stripe::Balance.method(:retrieve).parameters
+  end
+
   test "estado: operativo con latencia, sin llave o con la llave rechazada" do
     saldo = Struct.new(:livemode).new(false)
-    reemplazar(Stripe::Balance, :retrieve, ->(opciones) { assert_equal({ api_key: "sk_test_x" }, opciones); saldo }) do
+    # El reemplazo imita la firma real, retrieve(params = {}, opts = {}): la llave debe ir en opts.
+    retrieve = lambda do |params = {}, opts = {}|
+      assert_equal [ {}, { api_key: "sk_test_x" } ], [ params, opts ]
+      saldo
+    end
+    reemplazar(Stripe::Balance, :retrieve, retrieve) do
       e = @pasarela.estado
       assert_equal [ "Stripe", "test", "OPERATIVO", true ], [ e[:proveedor], e[:modo], e[:estado], e[:webhook_configurado] ]
       assert_kind_of Integer, e[:latencia_ms]

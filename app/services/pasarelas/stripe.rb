@@ -59,7 +59,9 @@ module Pasarelas
       return base.merge(estado: "NO_CONFIGURADO", latencia_ms: nil, detalle: "Falta STRIPE_SECRET_KEY") if @clave.blank?
 
       inicio = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      saldo = ::Stripe::Balance.retrieve(opciones)
+      # retrieve(params = {}, opts = {}): la llave va en opts; en params viajaría como
+      # parámetro de la consulta y Stripe respondería AuthenticationError.
+      saldo = ::Stripe::Balance.retrieve({}, opciones)
       latencia = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - inicio) * 1000).round
       base.merge(estado: "OPERATIVO", latencia_ms: latencia,
                  detalle: saldo.respond_to?(:livemode) && saldo.livemode ? "Cuenta en modo real" : "Cuenta en modo de prueba")
