@@ -3,6 +3,7 @@
 ## Hecho
 
 - [x] 14-nov · `GET /suscripciones/admin/estado` (UI-ADM-08): Stripe (saldo de solo lectura, latencia, modo, webhook) y suscripciones por estado, solo ADMINISTRADOR. Rama `feat/ms11/administracion/estado-stripe`. Apunte `2026-11-14-estado-stripe.md`.
+- [x] 14-nov · Logs con hora en UTC (logfmt `time=… level=… msg="…"`, `lib/formato_log.rb`) en Rails, el publicador del outbox y Puma, para que ms14 los normalice desde db15 (AUD-211). Rama `fix/ms11/logs/formato-con-hora`.
 - [x] 13-nov · **AUD-167 (S6-01):** planes (USD 12/mes, 120/año), Stripe Checkout, estado, cancelación al final del periodo, portal de cliente, historial de pagos y `/webhooks/stripe` con firma verificada e idempotencia por `evt_…`. Outbox con E20 `SuscripcionActivada`, E21 `SuscripcionCancelada` y E22 `PagoFallido`, publicado en `/critico` por `rake outbox:publicar`. Base de producción por `DATABASE_URL`; sin solid_cache/queue/cable. OpenAPI en `/docs/`, `Makefile`, colección Postman y SimpleCov ≥ 80 %. Apunte `2026-11-13-stripe-checkout-y-webhook.md`.
 - [x] 12-nov · Gemas con avisos de seguridad actualizadas (PR #9).
 
