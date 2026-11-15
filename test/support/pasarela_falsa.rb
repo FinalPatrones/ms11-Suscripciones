@@ -26,6 +26,11 @@ class PasarelaFalsa
     suscripcion_cancelada
   end
 
+  def estado
+    { proveedor: "Stripe", modo: "test", estado: fallar ? "CAIDO" : "OPERATIVO", latencia_ms: fallar ? nil : 12,
+      detalle: "falsa", webhook_configurado: true }
+  end
+
   def verificar_evento(cuerpo, firma)
     raise PasarelaPago::FirmaInvalida, "sin firma" if firma.blank?
 

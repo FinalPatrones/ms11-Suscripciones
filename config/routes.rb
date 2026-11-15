@@ -10,6 +10,9 @@ Rails.application.routes.draw do
     get "me/pagos", action: :pagos
   end
 
+  # Bajo /suscripciones para usar la ruta /api/suscripciones que ya tiene inf01.
+  get "suscripciones/admin/estado" => "administracion#estado"
+
   post "webhooks/stripe" => "webhooks#stripe"
 
   get "docs/openapi.json" => "docs#especificacion"
