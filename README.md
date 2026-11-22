@@ -44,7 +44,7 @@ Las funciones premium (watchlist, alertas, entre otras) son una fuente de ingres
 4. Si el evento no se había procesado (idempotencia por identificador de evento de Stripe), se actualiza la suscripción y se publica `SuscripcionActivada` con outbox.
 5. ms01 marca al usuario como premium en el token y ms07 habilita sus alertas.
 
-**Puerto `PasarelaPago`:** la lógica de planes no conoce a Stripe directamente; se puede cambiar de pasarela o simularla en pruebas.
+**Puerto `PasarelaPago` (patrón Adapter):** la lógica de planes no conoce a Stripe directamente; se puede cambiar de pasarela o simularla en pruebas. El puerto es el *Target* y `Pasarelas::Stripe` el *Adapter* sobre la gema `stripe` (*Adaptee*); los controladores son el *Client* y solo hablan con el puerto.
 
 **Fuente de verdad externa:** Stripe determina el estado del pago; ms11 refleja ese estado.
 
@@ -66,6 +66,20 @@ Las funciones premium (watchlist, alertas, entre otras) son una fuente de ingres
 | Idempotencia en webhooks | Stripe reenvía eventos; cada uno se procesa una vez. |
 | Autenticidad por firma | Solo se aceptan webhooks firmados por Stripe. |
 | Fuente de verdad externa | Stripe manda sobre el estado del pago. |
+
+**Patrón Adapter (puerto/adaptador, hexagonal)**
+
+La integración con la pasarela aplica el patrón *Adapter* para aislar a Stripe del dominio de suscripciones. Es el mismo patrón transversal que ms03, ms05 y ms08 usan para sus proveedores externos (ver `patrones-diseno-propuestas.md`).
+
+| Rol del patrón | Componente | Archivo |
+|---|---|---|
+| **Target** (puerto) | `PasarelaPago`: contrato que ms11 necesita (`crear_checkout`, `crear_portal`, `cancelar_al_final`, `verificar_evento`, `estado`) y excepciones propias (`FirmaInvalida`, `EventoInvalido`, `NoDisponible`, `SinConfigurar`). | `app/services/pasarela_pago.rb` |
+| **Adapter** | `Pasarelas::Stripe`: implementa el puerto sobre la gema `stripe` y traduce sus errores a las excepciones del puerto. | `app/services/pasarelas/stripe.rb` |
+| **Adaptee** | Gema `stripe` (`::Stripe::Checkout::Session`, `::Stripe::Subscription`, `::Stripe::Webhook`, `::Stripe::Balance`). | — |
+| **Client** | `SuscripcionesController`, `WebhooksController`, `AdministracionController`: solo usan `PasarelaPago.actual`, nunca `::Stripe` directo. | `app/controllers/*` |
+| **Traductor (ACL)** | `Pasarelas::Normalizar`: mapea el JSON de Stripe (suscripción, factura, sesión de checkout) al modelo interno. | `app/services/pasarelas/normalizar.rb` |
+
+El `attr_writer :actual` del puerto permite inyectar `PasarelaFalsa` (`test/support/pasarela_falsa.rb`) en las pruebas sin llamar a Stripe. Cumple inversión de dependencias (SOLID-D) y abierto/cerrado: una pasarela nueva sería otro adaptador, sin tocar planes ni controladores. No se usa Strategy ni una segunda pasarela porque solo existe Stripe; añadirlas sin un proveedor real sería sobrediseño.
 
 ## Componentes
 
