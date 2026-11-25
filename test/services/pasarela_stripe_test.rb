@@ -107,4 +107,47 @@ class PasarelaStripeTest < ActiveSupport::TestCase
       reemplazar(Stripe::Balance, :retrieve, saldo) { p.estado[:modo] }
     }
   end
+
+  test "checkout de depósito: pago único con metadata, vence en 30 minutos" do
+    recibido = nil
+    respuesta = Struct.new(:id, :url).new("cs_p", "https://checkout.stripe.com/c/pay/cs_p")
+    reemplazar(Stripe::Checkout::Session, :create, ->(params, opciones) { recibido = [ params, opciones ]; respuesta }) do
+      sesion = @pasarela.crear_checkout_pago(deposito_id: "dep-1", usuario_id: USUARIO, monto: BigDecimal("150.25"),
+                                             moneda: "USD", exito_url: "https://a/ok", cancelar_url: "https://a/no")
+      assert_equal({ id: "cs_p", url: "https://checkout.stripe.com/c/pay/cs_p" }, sesion)
+    end
+    params, = recibido
+    assert_equal [ "payment", USUARIO, "https://a/ok", "https://a/no" ],
+                 [ params[:mode], params[:client_reference_id], params[:success_url], params[:cancel_url] ]
+    assert_equal [ "usd", 15_025 ], params[:line_items].first[:price_data].values_at(:currency, :unit_amount)
+    assert_equal({ tipo: "deposito", deposito_id: "dep-1", usuario_id: USUARIO }, params[:payment_intent_data][:metadata])
+    assert_in_delta 30.minutes.from_now.to_i, params[:expires_at], 5
+  end
+
+  test "reembolso con monto en centavos y clave de idempotencia" do
+    recibido = nil
+    refund = Stripe::Refund.construct_from({ "id" => "re_1", "status" => "succeeded" })
+    reemplazar(Stripe::Refund, :create, ->(params, opciones) { recibido = [ params, opciones ]; refund }) do
+      assert_equal({ id: "re_1", estado: "exitoso" },
+                   @pasarela.reembolsar(payment_intent_id: "pi_1", monto: BigDecimal("40.5"), clave: "retiro:m:d"))
+    end
+    assert_equal [ { payment_intent: "pi_1", amount: 4050, metadata: {} }, { api_key: "sk_test_x", idempotency_key: "retiro:m:d" } ],
+                 recibido
+    reemplazar(Stripe::Refund, :create, ->(*) { raise Stripe::InvalidRequestError.new("ya reembolsado", nil) }) do
+      assert_raises(PasarelaPago::NoDisponible) do
+        @pasarela.reembolsar(payment_intent_id: "pi_1", monto: BigDecimal("1"), clave: "c")
+      end
+    end
+  end
+
+  test "normaliza los estados de reembolso, cargos y fallos de pago" do
+    normalizar = Pasarelas::Normalizar
+    assert_equal %w[exitoso fallido fallido pendiente],
+                 %w[succeeded failed canceled pending].map { |e| normalizar.reembolso({ "id" => "re", "status" => e })[:estado] }
+    assert_equal({ payment_intent_id: "pi_1", reembolsado: BigDecimal("12.5") },
+                 normalizar.cargo({ "payment_intent" => { "id" => "pi_1" }, "amount_refunded" => 1250 }))
+    assert_equal "pago_fallido", normalizar.intento_pago({ "id" => "pi" })[:motivo]
+    assert normalizar.deposito?({ "metadata" => { "tipo" => "deposito" } })
+    assert_not normalizar.deposito?({ "mode" => "subscription" })
+  end
 end

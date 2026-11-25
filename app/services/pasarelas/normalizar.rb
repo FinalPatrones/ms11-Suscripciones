@@ -40,15 +40,48 @@ module Pasarelas
       }
     end
 
-    # Sesión de Checkout completada: { usuario_id:, cliente_id:, suscripcion_externa_id:, plan: }
+    # Sesión de Checkout: { id:, modo:, pagada:, usuario_id:, cliente_id:, suscripcion_externa_id:, plan:,
+    #                       deposito_id:, payment_intent_id: }
     def sesion_checkout(obj)
       metadata = obj["metadata"] || {}
       {
+        id: obj["id"],
+        modo: obj["mode"],
+        pagada: obj["payment_status"] == "paid",
         usuario_id: obj["client_reference_id"].presence || metadata["usuario_id"],
         cliente_id: id_de(obj["customer"]),
         suscripcion_externa_id: id_de(obj["subscription"]),
-        plan: metadata["plan"]
+        plan: metadata["plan"],
+        deposito_id: metadata["deposito_id"],
+        payment_intent_id: id_de(obj["payment_intent"])
       }
+    end
+
+    # Depósito de fondos: una sesión de pago único o con metadata.tipo = deposito.
+    def deposito?(obj) = obj["mode"] == "payment" || obj.dig("metadata", "tipo") == "deposito"
+
+    # PaymentIntent fallido: { id:, deposito_id:, motivo: } (decline_code o code de Stripe).
+    def intento_pago(obj)
+      error = obj["last_payment_error"] || {}
+      { id: obj["id"], deposito_id: obj.dig("metadata", "deposito_id"),
+        motivo: (error["decline_code"].presence || error["code"].presence || "pago_fallido").to_s[0, 60] }
+    end
+
+    # Cargo reembolsado: { payment_intent_id:, reembolsado: } (total acumulado en Stripe).
+    def cargo(obj)
+      { payment_intent_id: id_de(obj["payment_intent"]), reembolsado: BigDecimal(obj["amount_refunded"].to_i) / 100 }
+    end
+
+    # Contracargo: { id:, payment_intent_id:, monto: }
+    def disputa(obj)
+      { id: obj["id"], payment_intent_id: id_de(obj["payment_intent"]), monto: BigDecimal(obj["amount"].to_i) / 100 }
+    end
+
+    ESTADOS_REEMBOLSO = { "succeeded" => "exitoso", "failed" => "fallido", "canceled" => "fallido" }.freeze
+
+    # Reembolso: { id:, estado: } con estado exitoso, pendiente o fallido.
+    def reembolso(obj)
+      { id: obj["id"], estado: ESTADOS_REEMBOLSO.fetch(obj["status"], "pendiente") }
     end
 
     def hora(segundos) = segundos.present? ? Time.zone.at(segundos.to_i) : nil

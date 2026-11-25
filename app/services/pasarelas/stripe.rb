@@ -27,6 +27,38 @@ module Pasarelas
       { id: sesion.id, url: sesion.url }
     end
 
+    # Depósito de fondos: pago único. La sesión vence a los 30 minutos (el mínimo de
+    # Stripe) para que un depósito abandonado no quede pendiente un día entero.
+    def crear_checkout_pago(deposito_id:, usuario_id:, monto:, moneda:, exito_url:, cancelar_url:)
+      metadata = { tipo: "deposito", deposito_id: deposito_id, usuario_id: usuario_id }
+      sesion = llamar do
+        ::Stripe::Checkout::Session.create({
+          mode: "payment",
+          client_reference_id: usuario_id,
+          line_items: [ { quantity: 1, price_data: {
+            currency: moneda.downcase, unit_amount: (monto * 100).to_i,
+            product_data: { name: "Acciones UD · Depósito de fondos" }
+          } } ],
+          metadata: metadata,
+          payment_intent_data: { metadata: metadata },
+          expires_at: 30.minutes.from_now.to_i,
+          success_url: exito_url,
+          cancel_url: cancelar_url
+        }, opciones)
+      end
+      { id: sesion.id, url: sesion.url }
+    end
+
+    # Reembolso parcial o total de un pago. La clave de idempotencia hace que un reintento
+    # (de ms06 o del webhook) no devuelva dos veces.
+    def reembolsar(payment_intent_id:, monto:, clave:, metadata: {})
+      refund = llamar do
+        ::Stripe::Refund.create({ payment_intent: payment_intent_id, amount: (monto * 100).to_i, metadata: metadata },
+                                opciones.merge(idempotency_key: clave))
+      end
+      Normalizar.reembolso(JSON.parse(refund.to_json))
+    end
+
     def crear_portal(cliente_id:, retorno_url:)
       llamar { ::Stripe::BillingPortal::Session.create({ customer: cliente_id, return_url: retorno_url }, opciones) }.url
     end

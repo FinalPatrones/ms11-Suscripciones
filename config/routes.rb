@@ -15,6 +15,15 @@ Rails.application.routes.draw do
 
   post "webhooks/stripe" => "webhooks#stripe"
 
+  # Depósitos y reembolsos de fondos (ms06, red backend). inf01 no publica /interno.
+  scope "interno/pagos", module: "interno", controller: :pagos do
+    post "depositos", action: :crear_deposito
+    get "depositos/:id", action: :deposito
+    post "depositos/:id/devolucion", action: :devolver_deposito
+    post "reembolsos", action: :reembolsar
+    get "reembolsable", action: :reembolsable
+  end
+
   get "docs/openapi.json" => "docs#especificacion"
   get "docs" => "docs#ui"
 end

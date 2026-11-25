@@ -1,12 +1,33 @@
 # Pasarela de pagos para las pruebas: registra las llamadas y responde como Stripe.
 class PasarelaFalsa
-  attr_reader :checkouts, :portales, :cancelaciones
-  attr_accessor :fallar, :suscripcion_cancelada
+  attr_reader :checkouts, :portales, :cancelaciones, :pagos, :reembolsos
+  # fallar_reembolso: true falla todos; un número falla a partir de ese reembolso (1 = el primero).
+  attr_accessor :fallar, :suscripcion_cancelada, :fallar_reembolso, :estado_reembolso
 
   def initialize
     @checkouts = []
     @portales = []
     @cancelaciones = []
+    @pagos = []
+    @reembolsos = []
+    @estado_reembolso = "exitoso"
+  end
+
+  def crear_checkout_pago(**datos)
+    raise PasarelaPago::NoDisponible, "Stripe caído" if fallar
+
+    @pagos << datos
+    { id: "cs_pago_#{@pagos.size}", url: "https://checkout.stripe.com/c/pay/cs_pago_#{@pagos.size}" }
+  end
+
+  def reembolsar(payment_intent_id:, monto:, clave:, metadata: {})
+    numero = @reembolsos.size + 1
+    if fallar_reembolso == true || (fallar_reembolso.is_a?(Integer) && numero >= fallar_reembolso)
+      raise PasarelaPago::NoDisponible, "Stripe rechazó el reembolso"
+    end
+
+    @reembolsos << { payment_intent_id: payment_intent_id, monto: monto, clave: clave, metadata: metadata }
+    { id: "re_#{numero}", estado: estado_reembolso }
   end
 
   def crear_checkout(**datos)

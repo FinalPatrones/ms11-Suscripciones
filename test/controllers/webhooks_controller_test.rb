@@ -36,4 +36,17 @@ class WebhooksControllerTest < ActionDispatch::IntegrationTest
     enviar("[]", firma("[]"))
     assert_response :bad_request
   end
+
+  test "si ms06 no acredita el depósito responde 503 para que Stripe reintente" do
+    deposito = Deposito.create!(usuario_id: USUARIO, monto: 50, checkout_session_id: "cs_w")
+    Ms06Fondos.actual.caido = true
+    cuerpo = evento_json("checkout.session.completed", sesion_pago(deposito), id: "evt_dep")
+    enviar(cuerpo, firma(cuerpo))
+    assert_response :service_unavailable
+    assert_equal [ "ms06_no_disponible", 0 ], [ response.parsed_body["codigo"], EventoStripe.count ]
+    Ms06Fondos.actual.caido = false
+    enviar(cuerpo, firma(cuerpo))
+    assert_response :ok
+    assert_equal "pagado", deposito.reload.estado
+  end
 end

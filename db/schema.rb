@@ -10,9 +10,30 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_13_000004) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_25_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "depositos", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "usuario_id", null: false
+    t.decimal "monto", precision: 12, scale: 2, null: false
+    t.string "moneda", limit: 3, default: "USD", null: false
+    t.string "estado", limit: 12, default: "pendiente", null: false
+    t.string "checkout_session_id", limit: 80
+    t.string "payment_intent_id", limit: 64
+    t.string "motivo_fallo", limit: 60
+    t.decimal "reembolsado", precision: 12, scale: 2, default: "0.0", null: false
+    t.decimal "reembolsado_externo", precision: 12, scale: 2, default: "0.0", null: false
+    t.decimal "disputado", precision: 12, scale: 2, default: "0.0", null: false
+    t.datetime "pagado_en"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["checkout_session_id"], name: "index_depositos_on_checkout_session_id", unique: true
+    t.index ["payment_intent_id"], name: "index_depositos_on_payment_intent_id", unique: true
+    t.index ["usuario_id"], name: "index_depositos_on_usuario_id"
+    t.check_constraint "estado::text = ANY (ARRAY['pendiente'::character varying, 'pagado'::character varying, 'fallido'::character varying, 'vencido'::character varying, 'rechazado'::character varying]::text[])", name: "depositos_estado"
+    t.check_constraint "monto > 0::numeric", name: "depositos_monto"
+  end
 
   create_table "eventos_outbox", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.string "tipo", limit: 40, null: false
@@ -44,6 +65,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_13_000004) do
     t.check_constraint "estado::text = ANY (ARRAY['pagado'::character varying, 'fallido'::character varying]::text[])", name: "pagos_estado"
   end
 
+  create_table "reembolsos", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "deposito_id", null: false
+    t.uuid "retiro_movimiento_id"
+    t.string "stripe_refund_id", limit: 64
+    t.decimal "monto", precision: 12, scale: 2, null: false
+    t.string "estado", limit: 12, default: "pendiente", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["deposito_id"], name: "index_reembolsos_on_deposito_id"
+    t.index ["retiro_movimiento_id"], name: "index_reembolsos_on_retiro_movimiento_id"
+    t.index ["stripe_refund_id"], name: "index_reembolsos_on_stripe_refund_id", unique: true
+    t.check_constraint "estado::text = ANY (ARRAY['pendiente'::character varying, 'exitoso'::character varying, 'fallido'::character varying]::text[])", name: "reembolsos_estado"
+  end
+
   create_table "suscripciones", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "usuario_id", null: false
     t.string "plan", limit: 10, null: false
@@ -63,4 +98,5 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_13_000004) do
   end
 
   add_foreign_key "pagos", "suscripciones", column: "suscripcion_id"
+  add_foreign_key "reembolsos", "depositos"
 end

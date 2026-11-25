@@ -15,7 +15,13 @@ module ActiveSupport
     include StripeDatos
     include Reemplazo
 
-    setup { PasarelaPago.actual = PasarelaFalsa.new }
-    teardown { PasarelaPago.actual = nil }
+    setup do
+      PasarelaPago.actual = PasarelaFalsa.new
+      Ms06Fondos.actual = Ms06Falso.new
+    end
+    teardown do
+      PasarelaPago.actual = nil
+      Ms06Fondos.actual = nil
+    end
   end
 end

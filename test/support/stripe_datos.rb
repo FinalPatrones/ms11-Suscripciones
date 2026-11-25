@@ -29,6 +29,18 @@ module StripeDatos
     }
   end
 
+  def sesion_pago(deposito, pagada: true, intento: "pi_1")
+    { "id" => deposito.checkout_session_id || "cs_pago_1", "object" => "checkout.session", "mode" => "payment",
+      "payment_status" => pagada ? "paid" : "unpaid", "payment_intent" => intento,
+      "client_reference_id" => deposito.usuario_id,
+      "metadata" => { "tipo" => "deposito", "deposito_id" => deposito.id, "usuario_id" => deposito.usuario_id } }
+  end
+
+  def deposito_pagado(monto: "100", usuario: USUARIO, intento: "pi_#{SecureRandom.hex(4)}", pagado_en: Time.current)
+    Deposito.create!(usuario_id: usuario, monto: BigDecimal(monto), estado: "pagado", payment_intent_id: intento,
+                     checkout_session_id: "cs_#{SecureRandom.hex(4)}", pagado_en: pagado_en)
+  end
+
   def evento_stripe(tipo, objeto, id: "evt_#{SecureRandom.hex(6)}", creado: INICIO)
     { id: id, tipo: tipo, creado_en: creado, objeto: objeto }
   end
