@@ -51,6 +51,10 @@ tags:
     description: Solo el rol ADMINISTRADOR.
   - name: Webhooks
     description: Recepción de eventos de Stripe (sin JWT, validado por firma).
+  - name: Fondos (interno)
+    description: >
+      Depósitos con Stripe Checkout y reembolsos de los retiros, para ms06 (red backend,
+      sin JWT; inf01 no publica /interno).
 
 paths:
   /suscripciones/planes:
@@ -378,7 +382,13 @@ paths:
         idempotente por identificador de evento de Stripe: cada evento se procesa una
         sola vez. Según el evento, actualiza la suscripción o el pago y publica el evento
         de dominio correspondiente (`SuscripcionActivada`, `SuscripcionCancelada` o
-        `PagoFallido`) mediante outbox.
+        `PagoFallido`) mediante outbox. Los depósitos (`mode=payment`) se acreditan en
+        ms06 (`checkout.session.completed`, `checkout.session.async_payment_succeeded`); se
+        registran los fallos (`payment_intent.payment_failed`, `checkout.session.expired`,
+        `checkout.session.async_payment_failed`) y se revierten en ms06 los reembolsos hechos
+        desde Stripe (`charge.refunded`), los contracargos (`charge.dispute.created`) y los
+        reembolsos de retiros que fallan (`refund.updated`, `refund.failed`). Si ms06 no
+        responde, 503 y Stripe reintenta.
       security: []
       parameters:
         - name: Stripe-Signature
@@ -429,6 +439,156 @@ paths:
 
         "503":
           $ref: "#/components/responses/PasarelaSinConfigurar"
+  /interno/pagos/depositos:
+    post:
+      tags: [Fondos (interno)]
+      operationId: crearDeposito
+      summary: Crea un depósito y su sesión de Stripe Checkout (lo llama ms06)
+      description: >
+        Red backend, sin JWT (inf01 no publica /interno). ms06 ya validó que el usuario sea
+        INVERSIONISTA ACTIVO y los límites del custodio. Crea el depósito pendiente y una
+        sesión de Checkout `mode=payment` que vence en 30 minutos, con regreso a
+        `/app/fondos/deposito/exito|cancelado?deposito=<id>`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usuario_id, monto]
+              properties:
+                usuario_id: { type: string, format: uuid }
+                monto: { type: string, example: "100.00", description: "Mayor que 0, hasta 2 decimales." }
+      responses:
+        "201":
+          description: Depósito pendiente y URL de Stripe.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deposito_id: { type: string, format: uuid }
+                  url: { type: string, example: "https://checkout.stripe.com/c/pay/cs_test_..." }
+        "400":
+          description: usuario_id o monto inválidos (codigo datos_invalidos).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "502":
+          $ref: "#/components/responses/PasarelaNoDisponible"
+        "503":
+          $ref: "#/components/responses/PasarelaSinConfigurar"
+  /interno/pagos/depositos/{id}:
+    get:
+      tags: [Fondos (interno)]
+      operationId: consultarDeposito
+      summary: Estado de un depósito (pantalla de regreso de Stripe)
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: usuario_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Depósito.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deposito" }
+        "404":
+          description: No existe o es de otro usuario (codigo deposito_no_encontrado).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /interno/pagos/depositos/{id}/devolucion:
+    post:
+      tags: [Fondos (interno)]
+      operationId: devolverDeposito
+      summary: Devuelve a la tarjeta un depósito que el custodio rechazó (idempotente)
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usuario_id]
+              properties:
+                usuario_id: { type: string, format: uuid }
+                motivo: { type: string, example: RETURNED }
+      responses:
+        "200":
+          description: Depósito (estado rechazado si se devolvió).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deposito" }
+        "404":
+          description: El depósito no existe.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /interno/pagos/reembolsos:
+    post:
+      tags: [Fondos (interno)]
+      operationId: reembolsarRetiro
+      summary: Devuelve a la tarjeta un retiro de ms06
+      description: >
+        Reparte el monto entre los depósitos del usuario con saldo por devolver, del más nuevo
+        al más viejo, con un reembolso de Stripe por cada uno (clave de idempotencia
+        `retiro:<movimiento>:<deposito>`). `reembolsado` puede ser menor que `monto` (o 0):
+        el resto lo envía ms06 por el custodio. Idempotente por `movimiento_id`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usuario_id, movimiento_id, monto]
+              properties:
+                usuario_id: { type: string, format: uuid }
+                movimiento_id: { type: string, format: uuid, description: "Movimiento RETIRO de ms06." }
+                monto: { type: string, example: "40.00" }
+      responses:
+        "201":
+          description: Lo devuelto a la tarjeta.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reembolsado: { type: number, example: 40.0 }
+                  reembolsos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        deposito_id: { type: string, format: uuid }
+                        monto: { type: number }
+                        estado: { type: string, enum: [pendiente, exitoso, fallido] }
+        "409":
+          description: Stripe rechazó el primer reembolso y no se devolvió nada (codigo reembolso_rechazado).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /interno/pagos/reembolsable:
+    get:
+      tags: [Fondos (interno)]
+      operationId: reembolsable
+      summary: Lo que aún se puede devolver a la tarjeta del usuario
+      security: []
+      parameters:
+        - { name: usuario_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Monto en USD.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reembolsable: { type: number, example: 70.5 }
 components:
   securitySchemes:
     bearerAuth:
@@ -604,6 +764,23 @@ components:
           example: in_1A2B3C
       required: [id, monto, moneda, estado, fecha]
 
+    Deposito:
+      type: object
+      properties:
+        deposito_id: { type: string, format: uuid }
+        estado:
+          type: string
+          enum: [pendiente, pagado, fallido, vencido, rechazado]
+          description: >
+            rechazado = ms06 no lo acreditó (límite del custodio) o el custodio rechazó la
+            transferencia; el pago se devolvió a la tarjeta.
+        monto: { type: number, example: 100.0 }
+        moneda: { type: string, example: USD }
+        motivo_fallo:
+          type: string
+          nullable: true
+          description: decline_code o code de Stripe (card_declined, insufficient_funds…), expired, o el código de ms06.
+        pagado_en: { type: string, format: date-time, nullable: true }
     StripeEvent:
       type: object
       description: Representación mínima del objeto Event de Stripe.
