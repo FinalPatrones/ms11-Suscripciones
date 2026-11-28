@@ -40,7 +40,7 @@ group :development, :test do
 end
 
 # ext07 Stripe (Checkout, Billing, portal de cliente y verificación de webhooks).
-gem "stripe", "~> 21.0"
+gem "stripe", "~> 21.1"
 # inf02 RabbitMQ: publicador del outbox en /critico.
 gem "bunny", "~> 3.6"
 
